@@ -1,0 +1,8 @@
+# PyTorch/torch_npu are intentionally excluded: install hardware-matched builds.
+accelerate>=0.31,<2
+diffusers==0.36.0
+numpy>=1.24,<3
+Pillow>=10,<13
+PyYAML>=6,<7
+safetensors>=0.4,<1
+transformers==5.18.0
