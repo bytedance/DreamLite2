@@ -5,4 +5,4 @@ numpy
 Pillow
 PyYAML
 safetensors
-transformers
+transformers>=5.16.1
