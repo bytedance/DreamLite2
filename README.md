@@ -16,8 +16,6 @@ First install the PyTorch build that matches your server. Huawei devices also re
 python -m pip install -r requirements.txt
 ```
 
-The validated environment is Python 3.11, PyTorch 2.9.0, torch_npu 2.9.0, Diffusers 0.36.0, and Transformers 5.18.0. Transformers 4.57.3 does not include the `qwen3_5` model implementation and cannot load the Qwen3.5-0.8B model used here.
-
 ## Command-line inference
 
 ```bash
