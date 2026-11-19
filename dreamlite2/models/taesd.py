@@ -6,7 +6,7 @@
 #
 # Derived from https://github.com/madebyollin/taesd
 # Modified for DreamLite2.
-# See LICENSES/TAESD-MIT.txt for the full MIT license text.
+# See TAESD-MIT.md for the full MIT license text.
 
 """
 Tiny AutoEncoder for Stable Diffusion
