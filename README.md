@@ -51,8 +51,7 @@ python infer_dreamlite2.py \
   --width 1024 \
   --num-steps 20 \
   --guidance-scale 7.5 \
-  --rollout-schedule fibo2_native \
-  --fibo-scheduler-path /path/to/Fibo-2.0-dev \
+  --rollout-schedule base_default \
   --seed 0
 ```
 
@@ -69,8 +68,7 @@ python infer_dreamlite2.py \
   --output mobile.png \
   --device-backend ascend \
   --device cuda:0 \
-  --rollout-schedule fibo2_native \
-  --fibo-scheduler-path /path/to/Fibo-2.0-dev
+  --rollout-schedule base_default
 ```
 
 The Mobile pipeline defaults to four steps and forces T2I/Edit/Compose to one conditional branch. Guidance arguments are not used for Mobile inference.
@@ -78,6 +76,12 @@ The Mobile pipeline defaults to four steps and forces T2I/Edit/Compose to one co
 Use `--device-backend cuda` on NVIDIA GPUs. On Huawei devices use `--device-backend ascend`; the code loads `torch_npu.contrib.transfer_to_npu` before any device operation.
 
 Single-image editing and multi-image Compose share the same entrypoint and are selected with `--task`. `--text-guidance-scale` and `--image-guidance-scale` default to the benchmark values `EDIT_GUIDANCE_SCALE=4.0` and `IMAGE_GUIDANCE_SCALE=1.5`:
+
+When `--width` and `--height` are omitted, Edit follows the source-image
+dimensions and Compose follows the first Base/Source Image dimensions. Sizes
+that are not multiples of 32 are aligned internally for inference and restored
+exactly in the saved image. Pass both options together to override the output
+size. T2I continues to default to 1024×1024.
 
 ```bash
 # Edit: one source image

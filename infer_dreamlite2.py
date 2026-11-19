@@ -15,7 +15,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
 
 import torch
@@ -25,9 +24,6 @@ from PIL import Image, ImageOps
 PROJECT_DIR = Path(__file__).resolve().parent
 
 from dreamlite2 import DreamLite2MobilePipeline, DreamLite2Pipeline
-
-
-DEFAULT_FIBO_SCHEDULER_PATH = "/mnt/bn/humangen-hl2/models/Fibo-2.0-dev"
 
 
 def parse_args() -> argparse.Namespace:
@@ -76,19 +72,29 @@ def parse_args() -> argparse.Namespace:
         default="auto",
     )
     parser.add_argument("--dtype", choices=("bf16", "fp16"), default="bf16")
-    parser.add_argument("--height", type=int, default=1024)
-    parser.add_argument("--width", type=int, default=1024)
+    parser.add_argument(
+        "--height",
+        type=int,
+        default=None,
+        help="Output height override (default: T2I 1024; Edit/Compose source height)",
+    )
+    parser.add_argument(
+        "--width",
+        type=int,
+        default=None,
+        help="Output width override (default: T2I 1024; Edit/Compose source width)",
+    )
     parser.add_argument(
         "--num-steps",
         type=int,
         default=None,
-        help="Denoising steps (default: Base 20 for fibo2_native; Mobile 4)",
+        help="Denoising steps (default: Base 20; Mobile 4)",
     )
     parser.add_argument(
         "--guidance-scale",
         type=float,
         default=None,
-        help="T2I CFG scale (default: Base 7.5 for fibo2_native; Mobile 1)",
+        help="T2I CFG scale (default: Base 7.5; Mobile 1)",
     )
     parser.add_argument(
         "--text-guidance-scale",
@@ -105,17 +111,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--rollout-schedule",
-        choices=("student_default", "fibo2_native"),
-        default="fibo2_native",
-        help="Benchmark-aligned schedule; fibo2_native is the default",
-    )
-    parser.add_argument(
-        "--fibo-scheduler-path",
-        default=os.environ.get(
-            "FIBO_SCHEDULER_PATH",
-            DEFAULT_FIBO_SCHEDULER_PATH,
-        ),
-        help="Fibo-2.0 root containing scheduler/scheduler_config.json",
+        choices=("base_default", "student_default"),
+        default="base_default",
+        help="Sampling schedule; base_default is the default",
     )
     return parser.parse_args()
 
@@ -155,10 +153,60 @@ def _load_task_images(args: argparse.Namespace) -> list[Image.Image]:
     ]
 
 
+def _resolve_output_size(
+    task: str,
+    images: list[Image.Image],
+    width: int | None,
+    height: int | None,
+) -> tuple[int, int]:
+    if (width is None) != (height is None):
+        raise SystemExit("--width and --height must be provided together")
+    if width is not None and height is not None:
+        if width <= 0 or height <= 0:
+            raise SystemExit("--width and --height must be positive")
+        return width, height
+    if task == "t2i":
+        return 1024, 1024
+    if not images:
+        raise RuntimeError(f"{task} requires a source image")
+    source_width, source_height = images[0].size
+    if source_width <= 0 or source_height <= 0:
+        raise ValueError("Source image dimensions must be positive")
+    return source_width, source_height
+
+
+def _inference_size(width: int, height: int) -> tuple[int, int]:
+    """Align an exact requested output size to the model's latent grid."""
+
+    return ((width + 31) // 32 * 32, (height + 31) // 32 * 32)
+
+
+def _restore_output_size(
+    image: Image.Image,
+    width: int,
+    height: int,
+) -> Image.Image:
+    if image.size == (width, height):
+        return image
+    restored = image.resize((width, height), Image.Resampling.LANCZOS)
+    image.close()
+    return restored
+
+
 def main() -> int:
     args = parse_args()
     dtype = torch.bfloat16 if args.dtype == "bf16" else torch.float16
     task_images = _load_task_images(args)
+    output_width, output_height = _resolve_output_size(
+        args.task,
+        task_images,
+        args.width,
+        args.height,
+    )
+    inference_width, inference_height = _inference_size(
+        output_width,
+        output_height,
+    )
     pipeline_class = (
         DreamLite2MobilePipeline
         if args.model_variant == "mobile"
@@ -169,20 +217,20 @@ def main() -> int:
         num_steps = (
             4
             if args.model_variant == "mobile"
-            else 20 if args.rollout_schedule == "fibo2_native" else 30
+            else 20 if args.rollout_schedule == "base_default" else 30
         )
     guidance_scale = args.guidance_scale
     if args.model_variant == "mobile":
         guidance_scale = 1.0
     elif guidance_scale is None:
-        guidance_scale = 7.5 if args.rollout_schedule == "fibo2_native" else 4.5
+        guidance_scale = 7.5 if args.rollout_schedule == "base_default" else 4.5
 
     output_image = None
     try:
         print(
             f"[task] {args.task} variant={args.model_variant} "
             f"schedule={args.rollout_schedule} steps={num_steps} "
-            f"size={args.height}x{args.width} "
+            f"size={output_width}x{output_height} "
             f"dtype={args.dtype}"
         )
         pipe = pipeline_class.from_pretrained(
@@ -193,7 +241,6 @@ def main() -> int:
             dtype=dtype,
             device_backend=args.device_backend,
             rollout_schedule=args.rollout_schedule,
-            fibo_scheduler_path=args.fibo_scheduler_path,
         )
         pipe.to(args.device)
 
@@ -202,8 +249,8 @@ def main() -> int:
             output_image = pipe(
                 prompt=args.prompt,
                 generator=generator,
-                height=args.height,
-                width=args.width,
+                height=inference_height,
+                width=inference_width,
                 num_inference_steps=num_steps,
                 guidance_scale=guidance_scale,
                 output="images",
@@ -213,14 +260,19 @@ def main() -> int:
                 prompt=args.prompt,
                 images=task_images,
                 generator=generator,
-                height=args.height,
-                width=args.width,
+                height=inference_height,
+                width=inference_width,
                 num_inference_steps=num_steps,
                 text_guidance_scale=args.text_guidance_scale,
                 image_guidance_scale=args.image_guidance_scale,
                 output="images",
             )[0]
 
+        output_image = _restore_output_size(
+            output_image,
+            output_width,
+            output_height,
+        )
         output_path = Path(args.output).expanduser().resolve()
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_image.save(output_path)

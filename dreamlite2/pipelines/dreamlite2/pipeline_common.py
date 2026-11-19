@@ -64,7 +64,7 @@ TIME_SHIFT_BASE = 0.5
 TIME_SHIFT_MAX = 1.15
 
 
-FIBO2_NATIVE_SCHEDULE = "fibo2_native"
+BASE_DEFAULT_SCHEDULE = "base_default"
 DMD_CONFIG_SCHEDULE = "dmd_config"
 DMD5_CONFIG_SCHEDULE = DMD_CONFIG_SCHEDULE
 
@@ -84,32 +84,25 @@ def calculate_time_shift_mu(
 def build_scheduler(
     dynamic_time_shift: bool = True,
     *,
-    rollout_schedule: str = "student_default",
-    fibo_scheduler_path: str | Path | None = None,
+    rollout_schedule: str = BASE_DEFAULT_SCHEDULE,
 ) -> FlowMatchEulerDiscreteScheduler:
-    """Construct the scheduler used by the reference benchmark command.
+    """Construct the scheduler used by DreamLite2 inference.
 
-    ``fibo2_native`` loads Fibo-2.0's own scheduler config, exactly like the
-    benchmark launcher does. Every other schedule keeps the training-aligned
-    Student scheduler built from DreamLite2 constants.
+    ``base_default`` embeds the Base model's published scheduler settings so
+    inference does not depend on another model directory. Other schedules use
+    the training-aligned Student scheduler built from DreamLite2 constants.
     """
 
-    if rollout_schedule == FIBO2_NATIVE_SCHEDULE:
-        if fibo_scheduler_path is None:
-            raise ValueError(
-                "fibo2_native requires the Fibo-2.0 root directory via "
-                "fibo_scheduler_path"
-            )
-        scheduler_root = Path(fibo_scheduler_path).expanduser().resolve()
-        config_path = scheduler_root / "scheduler" / "scheduler_config.json"
-        if not config_path.is_file():
-            raise FileNotFoundError(
-                f"Fibo scheduler config does not exist: {config_path}"
-            )
-        return FlowMatchEulerDiscreteScheduler.from_pretrained(
-            str(scheduler_root),
-            subfolder="scheduler",
-            local_files_only=True,
+    if rollout_schedule == BASE_DEFAULT_SCHEDULE:
+        return FlowMatchEulerDiscreteScheduler(
+            num_train_timesteps=1000,
+            shift=3.0,
+            use_dynamic_shifting=True,
+            base_image_seq_len=TIME_SHIFT_BASE_IMAGE_SEQ_LEN,
+            max_image_seq_len=TIME_SHIFT_MAX_IMAGE_SEQ_LEN,
+            base_shift=TIME_SHIFT_BASE,
+            max_shift=TIME_SHIFT_MAX,
+            time_shift_type="exponential",
         )
 
     return FlowMatchEulerDiscreteScheduler(
@@ -196,10 +189,9 @@ def _configure_sampling_timesteps(
         scheduler._dmd_shift_mu = mu
         scheduler._dmd_sigmas = sigmas
         return
-    if rollout_schedule == FIBO2_NATIVE_SCHEDULE:
-        # Fibo-2.0 consumes one token per f16 latent location while DreamLite
-        # operates on f8 latents, so the teacher grid gains one spatial factor
-        # of two. The benchmark uses the same explicit sigma grid and mu.
+    if rollout_schedule == BASE_DEFAULT_SCHEDULE:
+        # Base uses one token per patchified latent location. Keep the explicit
+        # sigma grid and time shift used by the reference inference contract.
         patchified_factor = int(vae_scale_factor) * 2
         if (
             patchified_factor <= 0
@@ -207,7 +199,7 @@ def _configure_sampling_timesteps(
             or width % patchified_factor
         ):
             raise ValueError(
-                "fibo2_native height/width must be divisible by "
+                "base_default height/width must be divisible by "
                 f"{patchified_factor}: {height}x{width}"
             )
         image_seq_len = (height // patchified_factor) * (
@@ -830,11 +822,6 @@ class DMDConfig:
 
 DMD5Config = DMDConfig
 
-DEFAULT_DMD_CONFIG_SOURCE = (
-    "/mnt/bn/mobile-hl/projects/efficient_diffusion_DMD/configs/"
-    "train_configs/dreamlite2_dmd/"
-    "dreamlite2_v2_7_3_dmd4_from_step20k_ema_unify_pix1024_v3_5.yaml"
-)
 DEFAULT_DMD_CONFIG_LABEL = Path(
     "<builtin>/dreamlite2_v2_7_3_dmd4_from_step20k_ema_unify_pix1024_v3_5.yaml"
 )

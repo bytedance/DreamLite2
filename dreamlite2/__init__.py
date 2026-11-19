@@ -21,18 +21,13 @@ import sys
 from pathlib import Path
 
 
-_KNOWN_STALE_ROOT = Path("/opt/tiger/efficient_diffusion")
-
-
 def _prefer_installed_diffusers() -> None:
-    """Keep Arnold's stale editable Diffusers fork out of this process."""
+    """Exclude an explicitly configured incompatible Diffusers checkout."""
 
-    stale_root = Path(
-        os.environ.get(
-            "DREAMLITE_STALE_DIFFUSERS_ROOT",
-            str(_KNOWN_STALE_ROOT),
-        )
-    ).resolve()
+    configured_root = os.environ.get("DREAMLITE_STALE_DIFFUSERS_ROOT")
+    if not configured_root:
+        return
+    stale_root = Path(configured_root).expanduser().resolve()
 
     def is_stale_entry(entry: str) -> bool:
         if not entry:
@@ -48,8 +43,8 @@ def _prefer_installed_diffusers() -> None:
     loaded_path = getattr(loaded, "__file__", "") if loaded else ""
     if loaded_path and str(loaded_path).startswith(str(stale_root)):
         raise RuntimeError(
-            "A stale Diffusers module was imported before DreamLite2. "
-            "Start a fresh Python process or remove "
+            "The configured incompatible Diffusers module was imported before "
+            "DreamLite2. Start a fresh Python process or remove "
             f"{stale_root} from PYTHONPATH."
         )
 

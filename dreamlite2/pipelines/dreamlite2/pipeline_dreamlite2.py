@@ -23,9 +23,9 @@ import torch
 
 from ...models import load_taef2
 from .pipeline_common import (
+    BASE_DEFAULT_SCHEDULE,
     DMD_CONFIG_SCHEDULE,
     DMDConfig,
-    FIBO2_NATIVE_SCHEDULE,
     VAE_SCALE_FACTOR,
     build_scheduler,
     configure_backend,
@@ -63,9 +63,8 @@ class DreamLite2Pipeline:
         vae_scaling_factor: float = 1.137,
         vae_shift_factor: float = 0.0,
         dynamic_time_shift: bool = True,
-        rollout_schedule: str = "student_default",
+        rollout_schedule: str = BASE_DEFAULT_SCHEDULE,
         dmd_config: DMDConfig | str | Path | None = None,
-        fibo_scheduler_path: str | Path | None = None,
         local_files_only: bool = True,
         checkpoint_family: str | None = None,
     ) -> None:
@@ -103,8 +102,8 @@ class DreamLite2Pipeline:
         self.vae.requires_grad_(False).eval()
 
         if rollout_schedule not in {
+            BASE_DEFAULT_SCHEDULE,
             "student_default",
-            FIBO2_NATIVE_SCHEDULE,
             DMD_CONFIG_SCHEDULE,
         }:
             raise ValueError(f"Unsupported rollout schedule: {rollout_schedule}")
@@ -125,7 +124,6 @@ class DreamLite2Pipeline:
                 dynamic_time_shift and rollout_schedule == "student_default"
             ),
             rollout_schedule=rollout_schedule,
-            fibo_scheduler_path=fibo_scheduler_path,
         )
         self.rollout_schedule = rollout_schedule
         self.dtype = dtype
@@ -213,7 +211,7 @@ class DreamLite2Pipeline:
                 num_inference_steps = self.default_num_inference_steps
             elif self.rollout_schedule == DMD_CONFIG_SCHEDULE:
                 num_inference_steps = self.dmd_config.steps
-            elif self.rollout_schedule == FIBO2_NATIVE_SCHEDULE:
+            elif self.rollout_schedule == BASE_DEFAULT_SCHEDULE:
                 num_inference_steps = 20
             else:
                 num_inference_steps = 30
@@ -224,7 +222,7 @@ class DreamLite2Pipeline:
                 guidance_scale = self.default_guidance_scale
             elif self.rollout_schedule == DMD_CONFIG_SCHEDULE:
                 guidance_scale = 1.0
-            elif self.rollout_schedule == FIBO2_NATIVE_SCHEDULE:
+            elif self.rollout_schedule == BASE_DEFAULT_SCHEDULE:
                 guidance_scale = 7.5
             else:
                 guidance_scale = 4.5
@@ -320,7 +318,7 @@ class DreamLite2Pipeline:
                 num_inference_steps = self.default_num_inference_steps
             elif self.rollout_schedule == DMD_CONFIG_SCHEDULE:
                 num_inference_steps = self.dmd_config.steps
-            elif self.rollout_schedule == FIBO2_NATIVE_SCHEDULE:
+            elif self.rollout_schedule == BASE_DEFAULT_SCHEDULE:
                 num_inference_steps = 20
             else:
                 num_inference_steps = 30
@@ -329,7 +327,7 @@ class DreamLite2Pipeline:
         if text_guidance_scale is None:
             text_guidance_scale = (
                 4.0
-                if self.rollout_schedule == FIBO2_NATIVE_SCHEDULE
+                if self.rollout_schedule == BASE_DEFAULT_SCHEDULE
                 else 3.5
             )
         if text_guidance_scale < 0 or image_guidance_scale < 0:
