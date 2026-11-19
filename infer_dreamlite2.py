@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import sys
 from pathlib import Path
 
 import torch
@@ -24,9 +23,8 @@ from PIL import Image, ImageOps
 
 
 PROJECT_DIR = Path(__file__).resolve().parent
-sys.path.insert(0, str(PROJECT_DIR / "src"))
 
-from dreamlite2_inference import DreamLite2Pipeline
+from dreamlite2 import DreamLite2MobilePipeline, DreamLite2Pipeline
 
 
 DEFAULT_FIBO_SCHEDULER_PATH = "/mnt/bn/humangen-hl2/models/Fibo-2.0-dev"
@@ -37,6 +35,12 @@ def parse_args() -> argparse.Namespace:
         description="DreamLite2 T2I / Edit / Compose inference"
     )
     parser.add_argument("checkpoint", help="DreamLite2 checkpoint directory")
+    parser.add_argument(
+        "--model-variant",
+        choices=("base", "mobile"),
+        default="base",
+        help="Base uses CFG; Mobile uses distilled four-step CFG-free inference",
+    )
     parser.add_argument("--qwen-path", required=True, help="Qwen3.5-0.8B directory")
     parser.add_argument("--taef2-path", required=True, help="TAEF2 weight file")
     parser.add_argument("--model-config", default=None)
@@ -74,12 +78,17 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dtype", choices=("bf16", "fp16"), default="bf16")
     parser.add_argument("--height", type=int, default=1024)
     parser.add_argument("--width", type=int, default=1024)
-    parser.add_argument("--num-steps", type=int, default=20)
+    parser.add_argument(
+        "--num-steps",
+        type=int,
+        default=None,
+        help="Denoising steps (default: Base 20 for fibo2_native; Mobile 4)",
+    )
     parser.add_argument(
         "--guidance-scale",
         type=float,
-        default=7.5,
-        help="T2I classifier-free guidance scale",
+        default=None,
+        help="T2I CFG scale (default: Base 7.5 for fibo2_native; Mobile 1)",
     )
     parser.add_argument(
         "--text-guidance-scale",
@@ -150,15 +159,33 @@ def main() -> int:
     args = parse_args()
     dtype = torch.bfloat16 if args.dtype == "bf16" else torch.float16
     task_images = _load_task_images(args)
+    pipeline_class = (
+        DreamLite2MobilePipeline
+        if args.model_variant == "mobile"
+        else DreamLite2Pipeline
+    )
+    num_steps = args.num_steps
+    if num_steps is None:
+        num_steps = (
+            4
+            if args.model_variant == "mobile"
+            else 20 if args.rollout_schedule == "fibo2_native" else 30
+        )
+    guidance_scale = args.guidance_scale
+    if args.model_variant == "mobile":
+        guidance_scale = 1.0
+    elif guidance_scale is None:
+        guidance_scale = 7.5 if args.rollout_schedule == "fibo2_native" else 4.5
 
     output_image = None
     try:
         print(
-            f"[task] {args.task} schedule={args.rollout_schedule} "
-            f"steps={args.num_steps} size={args.height}x{args.width} "
+            f"[task] {args.task} variant={args.model_variant} "
+            f"schedule={args.rollout_schedule} steps={num_steps} "
+            f"size={args.height}x{args.width} "
             f"dtype={args.dtype}"
         )
-        pipe = DreamLite2Pipeline.from_pretrained(
+        pipe = pipeline_class.from_pretrained(
             args.checkpoint,
             qwen_path=args.qwen_path,
             taef2_path=args.taef2_path,
@@ -177,8 +204,8 @@ def main() -> int:
                 generator=generator,
                 height=args.height,
                 width=args.width,
-                num_inference_steps=args.num_steps,
-                guidance_scale=args.guidance_scale,
+                num_inference_steps=num_steps,
+                guidance_scale=guidance_scale,
                 output="images",
             )[0]
         else:
@@ -188,7 +215,7 @@ def main() -> int:
                 generator=generator,
                 height=args.height,
                 width=args.width,
-                num_inference_steps=args.num_steps,
+                num_inference_steps=num_steps,
                 text_guidance_scale=args.text_guidance_scale,
                 image_guidance_scale=args.image_guidance_scale,
                 output="images",

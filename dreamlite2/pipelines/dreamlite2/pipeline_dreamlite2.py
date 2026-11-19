@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""DreamLite2 T2I / Edit / Compose pipeline."""
+"""Minimal DreamLite2 T2I / Edit / Compose pipeline."""
 
 from __future__ import annotations
 
@@ -21,28 +21,35 @@ from typing import Any
 
 import torch
 
-from .checkpoint import load_model_config, load_transformer, resolve_checkpoint
-from .constants import VAE_SCALE_FACTOR
-from .dmd import (
+from ...models import load_taef2
+from .pipeline_common import (
     DMD_CONFIG_SCHEDULE,
     DMDConfig,
-    load_dmd_config,
-    select_dmd_buckets,
-)
-from .models import load_taef2
-from .runtime import configure_backend
-from .sampling import (
     FIBO2_NATIVE_SCHEDULE,
+    VAE_SCALE_FACTOR,
     build_scheduler,
+    configure_backend,
+    encode_edit_prompts,
+    encode_prompts,
     encode_reference_images,
+    hidden_size,
+    load_dmd_config,
+    load_model_config,
+    load_qwen,
+    load_transformer,
+    resolve_checkpoint,
     sample,
     sample_edit,
+    select_dmd_buckets,
 )
-from .text_encoder import encode_edit_prompts, encode_prompts, hidden_size, load_qwen
 
 
 class DreamLite2Pipeline:
     """Load one DreamLite2 EMA checkpoint and generate images on one device."""
+
+    default_num_inference_steps: int | None = None
+    default_guidance_scale: float | None = None
+    cfg_free: bool = False
 
     def __init__(
         self,
@@ -171,7 +178,7 @@ class DreamLite2Pipeline:
         self.transformer = self.transformer.to(device).requires_grad_(False).eval()
         self.vae = self.vae.to(device).requires_grad_(False).eval()
         self.device = device
-        if self.rollout_schedule != DMD_CONFIG_SCHEDULE:
+        if self.rollout_schedule != DMD_CONFIG_SCHEDULE and not self.cfg_free:
             self.negative_embeds, self.negative_mask = encode_prompts(
                 [""],
                 self.tokenizer,
@@ -202,14 +209,20 @@ class DreamLite2Pipeline:
         """Generate T2I, or Edit when ``image`` supplies the source image."""
 
         if num_inference_steps is None:
-            if self.rollout_schedule == DMD_CONFIG_SCHEDULE:
+            if self.default_num_inference_steps is not None:
+                num_inference_steps = self.default_num_inference_steps
+            elif self.rollout_schedule == DMD_CONFIG_SCHEDULE:
                 num_inference_steps = self.dmd_config.steps
             elif self.rollout_schedule == FIBO2_NATIVE_SCHEDULE:
                 num_inference_steps = 20
             else:
                 num_inference_steps = 30
-        if guidance_scale is None:
-            if self.rollout_schedule == DMD_CONFIG_SCHEDULE:
+        if self.cfg_free:
+            guidance_scale = 1.0
+        elif guidance_scale is None:
+            if self.default_guidance_scale is not None:
+                guidance_scale = self.default_guidance_scale
+            elif self.rollout_schedule == DMD_CONFIG_SCHEDULE:
                 guidance_scale = 1.0
             elif self.rollout_schedule == FIBO2_NATIVE_SCHEDULE:
                 guidance_scale = 7.5
@@ -303,7 +316,9 @@ class DreamLite2Pipeline:
         if height <= 0 or width <= 0 or height % 32 or width % 32:
             raise ValueError("height and width must be positive multiples of 32")
         if num_inference_steps is None:
-            if self.rollout_schedule == DMD_CONFIG_SCHEDULE:
+            if self.default_num_inference_steps is not None:
+                num_inference_steps = self.default_num_inference_steps
+            elif self.rollout_schedule == DMD_CONFIG_SCHEDULE:
                 num_inference_steps = self.dmd_config.steps
             elif self.rollout_schedule == FIBO2_NATIVE_SCHEDULE:
                 num_inference_steps = 20
@@ -330,9 +345,12 @@ class DreamLite2Pipeline:
             raise TypeError("Edit images must be PIL.Image.Image instances")
 
         is_dmd = self.rollout_schedule == DMD_CONFIG_SCHEDULE
+        single_branch = is_dmd or self.cfg_free
         task = "edit" if len(ordered_images) == 1 else "compose"
         prompt_embeds, prompt_mask = encode_edit_prompts(
-            [prompt] if is_dmd else [negative_prompt, negative_prompt, prompt],
+            [prompt]
+            if single_branch
+            else [negative_prompt, negative_prompt, prompt],
             self.tokenizer,
             self.text_encoder,
             self.device,
@@ -382,4 +400,5 @@ class DreamLite2Pipeline:
             vae_scale_factor=VAE_SCALE_FACTOR,
             rollout_schedule=self.rollout_schedule,
             dmd_config=self.dmd_config,
+            cfg_free=self.cfg_free,
         )

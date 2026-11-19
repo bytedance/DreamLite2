@@ -1,10 +1,26 @@
 # DreamLite2 Minimal Inference Code
 
-This directory contains the core DreamLite2 v2.7.3 inference code. It provides a standard 30-step T2I entrypoint, plus T2I, single-image editing, and ordered multi-reference Compose entrypoints.
+This directory contains the core DreamLite2 v2.7.3 inference code. It provides separate Base and distilled Mobile pipelines for T2I, single-image editing, and ordered multi-reference Compose.
+
+```text
+dreamlite2/
+├── __init__.py
+├── models/
+│   ├── transformer_dreamlite2.py
+│   ├── taef2.py
+│   ├── taesd.py
+│   ├── rope.py
+│   └── compat.py
+└── pipelines/
+    └── dreamlite2/
+        ├── pipeline_common.py
+        ├── pipeline_dreamlite2.py
+        └── pipeline_dreamlite2_mobile.py
+```
 
 ## Required weights
 
-- A DreamLite2 checkpoint: the standard 20-step model uses `transformer_ema/`.
+- A DreamLite2 Base or Mobile checkpoint.
 - A complete Qwen3.5-0.8B directory.
 - `taef2.safetensors`.
 
@@ -19,10 +35,11 @@ python -m pip install -r requirements.txt
 ## Command-line inference
 
 ```bash
-cd /path/to/DreamLite2_inference
+cd /path/to/dreamlite2_upload
 
 python infer_dreamlite2.py \
   /path/to/dreamlite2-checkpoint \
+  --model-variant base \
   --qwen-path /path/to/Qwen3.5-0.8B \
   --taef2-path /path/to/taef2.safetensors \
   --task t2i \
@@ -38,6 +55,25 @@ python infer_dreamlite2.py \
   --fibo-scheduler-path /path/to/Fibo-2.0-dev \
   --seed 0
 ```
+
+The Mobile checkpoint uses four CFG-free denoising steps. Select it with:
+
+```bash
+python infer_dreamlite2.py \
+  /path/to/dreamlite2-mobile \
+  --model-variant mobile \
+  --qwen-path /path/to/Qwen3.5-0.8B \
+  --taef2-path /path/to/taef2.safetensors \
+  --task t2i \
+  --prompt "A cinematic photograph of an astronaut on the moon." \
+  --output mobile.png \
+  --device-backend ascend \
+  --device cuda:0 \
+  --rollout-schedule fibo2_native \
+  --fibo-scheduler-path /path/to/Fibo-2.0-dev
+```
+
+The Mobile pipeline defaults to four steps and forces T2I/Edit/Compose to one conditional branch. Guidance arguments are not used for Mobile inference.
 
 Use `--device-backend cuda` on NVIDIA GPUs. On Huawei devices use `--device-backend ascend`; the code loads `torch_npu.contrib.transfer_to_npu` before any device operation.
 
