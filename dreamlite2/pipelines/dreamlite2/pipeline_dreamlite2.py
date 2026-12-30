@@ -45,6 +45,7 @@ class DreamLite2Pipeline:
     default_guidance_scale = 7.5
     cfg_free: bool = False
 
+    @torch.no_grad()
     def __init__(
         self,
         *,
@@ -58,7 +59,6 @@ class DreamLite2Pipeline:
         vae_shift_factor: float = 0.0,
         local_files_only: bool = True,
     ) -> None:
-        torch.set_grad_enabled(False)
         checkpoint_path = Path(checkpoint).expanduser().resolve()
         filename = "diffusion_pytorch_model.safetensors"
         tokenizer_path = None
