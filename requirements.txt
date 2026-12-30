@@ -1,7 +1,13 @@
-# PyTorch/torch_npu are intentionally excluded: install hardware-matched builds.
+torch
+torchvision
 accelerate
 diffusers
 numpy
 Pillow
 safetensors
 transformers>=5.16.1
+gradio
+datasets
+peft
+tqdm
+einops

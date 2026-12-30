@@ -1,115 +1,155 @@
-# DreamLite2 Minimal Inference Code
+<h1 align="center">
+  DreamLite2: Efficient On-Device Image Generation and Editing<br>
+  with Hybrid Diffusion Transformer
+</h1>
 
-This directory contains the core DreamLite2 v2.7.3 inference code. It provides separate Base and distilled Mobile pipelines for T2I, single-image editing, and ordered multi-reference Compose.
+<p align="center">
+  <a href="https://huggingface.co/ByteDance/DreamLite2"><strong>🤗 Model Weights</strong></a> &nbsp;·&nbsp;
+  <a href="https://huggingface.co/spaces/ECHRAO/DreamLite2"><strong>🤗 Live Demo</strong></a> &nbsp;·&nbsp;
+  <a href="https://arxiv.org/abs/2612.12225">Paper</a> &nbsp;·&nbsp;
+  <a href="https://echrao.github.io/DreamLite2/">Project Page</a> &nbsp;·&nbsp;
+  <a href="https://github.com/ByteVisionLab/DreamLite">DreamLite 1</a> &nbsp;·&nbsp;
+  <a href="https://carlofkl.github.io/MoI-Bench-project/">MoI-Bench</a>
+</p>
+
+## 🌿 Overview
+
+We introduce **DreamLite2**, a compact Diffusion Transformer (**0.39B**) that unifies text-to-image generation with instruction-guided single- and multi-image editing on mobile devices.
+
+DreamLite2 combines hybrid attention with lightweight latent compression to reduce computational costs. Through two-stage step distillation, DreamLite2 achieves four-step inference, enabling both **1024 × 1024** text-to-image generation and single-image editing in **under 3 seconds** on an iPhone 17 Pro. We further explore **interactive editing** on mobile devices, enabling users to guide edits through freehand annotations for precise spatial control beyond textual instructions.
+
+<p align="center">
+  <img src="./assets/cover.webp" width="100%" alt="DreamLite2 generation and editing examples, including a jacket color change, a pencil sketch of a cat, and a crescent moon above a castle">
+</p>
+
+The VAE and downsampling wing map a 1024 × 1024 image to a 32 × 32 grid of visual tokens. The first two and last two DiT blocks use full attention, while the 16 middle blocks use linear attention.
+
+<p align="center">
+  <img src="./assets/framework.png" width="100%" alt="DreamLite2 architecture showing the three input modes, the hybrid DiT block, and the downsampling and upsampling modules"><br>
+  <em>DreamLite2 uses a shared backbone for text-to-image generation, single-image editing, and multi-image composition.</em>
+</p>
+
+## 📰 News
+
+- **[2026.12]** 🎉🎉🎉 We officially released the [inference code](./infer.py) and [model weights](https://huggingface.co/ByteDance/DreamLite2).
+- **[2026.12]** 🎉🎉🎉 Introducing DreamLite2! Check out our [project page](https://echrao.github.io/DreamLite2/) and [arXiv paper](https://arxiv.org/abs/2612.12225).
+
+## 🎬 On-Device Demos
+
+Visit the [project page](https://echrao.github.io/DreamLite2/#on-device-demos) to watch image generation, single-image editing, multi-image composition, and interactive editing on an iPhone 17 Pro.
+
+## ⚙️ Getting Started
+
+### 1. Set up the environment
+
+DreamLite2 requires `transformers>=5.16.1` for Qwen3.5 support.
+
+```bash
+# Clone the repository
+git clone https://github.com/bytedance/DreamLite2.git
+cd DreamLite2
+
+# Create and activate a conda environment
+conda create -n dreamlite2 python=3.11 -y
+conda activate dreamlite2
+
+# Install dependencies
+pip install -r requirements.txt
+```
+
+### 2. Prepare the checkpoints
+
+Both checkpoints are available in the [ByteDance/DreamLite2](https://huggingface.co/ByteDance/DreamLite2). Each includes the transformer, Qwen3.5 text encoder, tokenizer, TAEF2 autoencoder, and scheduler configuration.
+
+| Checkpoint | Python pipeline | Default steps | Guidance |
+| --- | --- | ---: | --- |
+| [DreamLite2-base](https://huggingface.co/ByteDance/DreamLite2/tree/main/DreamLite2-base) | `DreamLite2Pipeline` | 20 | Classifier-free guidance (CFG) |
+| [DreamLite2-mobile](https://huggingface.co/ByteDance/DreamLite2/tree/main/DreamLite2-mobile) | `DreamLite2MobilePipeline` | 4 | CFG-free |
+
+Run either command from the repository root to download the corresponding checkpoint, or run both to compare the two variants.
+
+```bash
+# Base
+hf download ByteDance/DreamLite2 --include "DreamLite2-base/*" --local-dir models
+
+# Mobile
+hf download ByteDance/DreamLite2 --include "DreamLite2-mobile/*" --local-dir models
+```
+
+The commands save each checkpoint in its own subdirectory under `models/`.
 
 ```text
-dreamlite2/
-├── __init__.py
-├── models/
-│   ├── transformer_dreamlite2.py
-│   ├── taef2.py
-│   ├── taesd.py
-│   ├── rope.py
-│   └── compat.py
-└── pipelines/
-    └── dreamlite2/
-        ├── pipeline_common.py
-        ├── pipeline_dreamlite2.py
-        └── pipeline_dreamlite2_mobile.py
+DreamLite2/
+└── models/
+    ├── DreamLite2-base/
+    └── DreamLite2-mobile/
 ```
 
-## Required weights
+### 3. Interactive Gradio Demo
 
-- A downloaded DreamLite2 directory, such as `models/base` or `models/mobile`, with
-  `config.json` and `diffusion_pytorch_model.safetensors` side by side.
-- A complete Qwen3.5-0.8B directory.
-- `taef2.safetensors`.
+We provide a user-friendly web interface powered by Gradio. Try [DreamLite2 on Hugging Face Spaces](https://huggingface.co/spaces/ECHRAO/DreamLite2) directly in your browser.
 
-## Installation
+## 📊 Main Results
 
-First install the PyTorch build that matches your server. Huawei devices also require matching `torch_npu`, CANN, driver, and firmware versions. Then install the common dependencies:
+### On-device performance
 
-```bash
-python -m pip install -r requirements.txt
+Four denoising steps at 1024 × 1024. Each latency is averaged over four seeds, from prompt processing through in-memory PNG encoding. The measurements exclude model loading, compilation, warmup, and file writing.
+
+| Task | iPhone 17 Pro (s) | Peak memory (MiB) | Xiaomi 15 Pro (s) | Peak memory (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Text to image | 1.926 | 1791.0 | 2.069 | 1385.3 |
+| Edit · 1 input | 2.782 | 2458.0 | 6.866 | 1440.3 |
+| Compose · 2 inputs | 3.685 | 2507.0 | 10.659 | 1455.3 |
+| Compose · 3 inputs | 4.771 | 2615.0 | 31.695 | 1437.9 |
+| Compose · 4 inputs | 5.333 | 2859.0 | 44.975 | 1502.5 |
+
+Model size is 1485.55 MiB on iPhone 17 Pro and 1245.25 MiB on Xiaomi 15 Pro.
+
+### Generation and editing benchmarks
+
+Quantitative comparison of image generation and editing models across eight benchmarks. Higher scores are better across all eight benchmarks.
+
+| Model | GenEval | GenEval2 | DPG | Qwen | ImgEdit | GEdit | RedBench | MoI |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| DreamLite | 0.72 | 66.1 | 85.8 | 40.4 | 4.11 | 6.88 | 3.0 | 0.52 |
+| DreamLite-mobile | 0.70 | 66.0 | 84.7 | 41.3 | 3.76 | 6.66 | 2.44 | 0.51 |
+| DreamLite2 | 0.75 | 66.3 | 85.1 | 46.0 | 4.05 | 7.40 | 3.29 | 0.72 |
+| DreamLite2-mobile | 0.72 | 65.8 | 86.4 | 44.4 | 3.83 | 7.26 | 3.21 | 0.70 |
+
+[Full benchmark table](https://echrao.github.io/DreamLite2/#main-results) · [MoI-Bench](https://carlofkl.github.io/MoI-Bench-project/)
+
+### Visual results
+
+#### Text-to-image generation
+
+[![Nine models compared across eight prompts, from portraits and fashion to wildlife and landscapes](./assets/gen.webp)](./assets/gen.webp)
+
+#### Single-image, interactive, and multi-image editing
+
+[![Editing results for natural-language instructions, user-drawn annotations, style transfer, and composition with up to four input images](./assets/edit.webp)](./assets/edit.webp)
+
+## 🙏 Acknowledgments
+
+DreamLite2 builds on [DreamLite](https://github.com/ByteVisionLab/DreamLite). We thank the great work from [Qwen](https://huggingface.co/Qwen/Qwen3.5-0.8B), [TAEF2](https://huggingface.co/madebyollin/taef2), [SANA](https://github.com/NVlabs/SANA), and [SnapGen++](https://snap-research.github.io/snapgenplusplus/).
+
+## 🪪 License
+
+The DreamLite2 code is licensed under [Apache 2.0](LICENSE). DreamLite2 model weights are licensed under [CC BY-NC 4.0](WEIGHTS_LICENSE). The TAESD implementation is covered by the [MIT license](TAESD-MIT.md).
+
+## 📄 Citation
+
+If you use DreamLite2 in your research, please cite our paper.
+
+```bibtex
+@misc{rao2026dreamlite2efficientondeviceimage,
+      title={DreamLite2: Efficient On-Device Image Generation and Editing with Hybrid Diffusion Transformer},
+      author={Haoxiang Rao and Kailai Feng and Yuxiang Wei and Bo Chen and Yang Pan and Wei Zhou and Chun Liu and Xiaoming Li and Fang Zhao and Caifeng Shan and Jagmohan Chauhan and Yuan Gao and Daniel K. Du},
+      year={2026},
+      eprint={2612.12225},
+      archivePrefix={arXiv},
+      primaryClass={cs.CV},
+      url={https://arxiv.org/abs/2612.12225},
+}
 ```
 
-## Command-line inference
-
-The number of `--image` arguments selects the task. Use zero for T2I, one for
-Edit, or two or more for Compose. For Compose, the first image is the source and
-the remaining images are references in the order supplied.
-
-```bash
-cd /path/to/dreamlite2_upload
-
-python infer_dreamlite2.py \
-  /path/to/models/base \
-  --model-variant base \
-  --qwen-path /path/to/Qwen3.5-0.8B \
-  --taef2-path /path/to/taef2.safetensors \
-  --prompt "A wide-angle photograph of a lone American bison in a misty geothermal landscape." \
-  --output bison.png \
-  --device-backend ascend \
-  --device cuda:0 \
-  --height 1024 \
-  --width 1024 \
-  --num-steps 20 \
-  --guidance-scale 7.5 \
-  --rollout-schedule default \
-  --seed 0
-```
-
-The Mobile checkpoint defaults to four CFG-free denoising steps.
-
-```bash
-python infer_dreamlite2.py \
-  /path/to/models/mobile \
-  --model-variant mobile \
-  --qwen-path /path/to/Qwen3.5-0.8B \
-  --taef2-path /path/to/taef2.safetensors \
-  --prompt "A cinematic photograph of an astronaut on the moon." \
-  --output mobile.png \
-  --device-backend ascend \
-  --device cuda:0 \
-  --rollout-schedule default
-```
-
-The Mobile pipeline uses one conditional branch for T2I, Edit, and Compose.
-Use `--num-steps` to override the default step count.
-
-Base and Mobile share the default sampling schedule. The CLI and Python API accept the earlier `base_default` spelling as an alias for `default`.
-
-CUDA is the default backend. On Huawei Ascend, pass `--device-backend ascend`
-with `--device cuda:0`. The pipeline loads `torch_npu.contrib.transfer_to_npu`
-before moving the model components to the device.
-
-For Edit and Compose, `--text-guidance-scale` and `--image-guidance-scale`
-default to the benchmark values `4.0` and `1.5`, respectively.
-
-When `--width` and `--height` are omitted, Edit follows the source-image
-dimensions and Compose follows the first Base/Source Image dimensions for the
-saved output. Both infer at the closest aspect ratio among the 17 built-in
-buckets. The source uses the target bucket; each additional reference uses the
-closest bucket with the same token count. Results are resized to the exact
-requested output dimensions on save. Pass both options together to override
-the output size and select the inference bucket by that aspect ratio. Python
-Pipeline calls return images at the selected bucket size. T2I continues to
-default to 1024×1024.
-
-```bash
-# Edit: one source image
-python infer_dreamlite2.py /path/to/models/base \
-  --qwen-path /path/to/Qwen3.5-0.8B \
-  --taef2-path /path/to/taef2.safetensors \
-  --image source.png \
-  --prompt "Make the sky a dramatic sunset." \
-  --output edited.png
-
-# Compose: base image plus ordered reference images
-python infer_dreamlite2.py /path/to/models/base \
-  --qwen-path /path/to/Qwen3.5-0.8B \
-  --taef2-path /path/to/taef2.safetensors \
-  --image base.png --image ref1.png --image ref2.png \
-  --prompt "Place the person from the reference into the base scene." \
-  --output composed.png
-```
+For questions about the project, contact [Haoxiang Rao](mailto:echrao@smail.nju.edu.cn) or [Kailai Feng](mailto:klfeng1206@outlook.com).

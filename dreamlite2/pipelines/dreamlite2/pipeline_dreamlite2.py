@@ -23,8 +23,6 @@ import torch
 
 from ...models import load_taef2
 from .pipeline_common import (
-    DEFAULT_ROLLOUT_SCHEDULE,
-    STUDENT_DEFAULT_SCHEDULE,
     VAE_SCALE_FACTOR,
     build_scheduler,
     configure_backend,
@@ -34,7 +32,6 @@ from .pipeline_common import (
     load_model_config,
     load_qwen,
     load_transformer,
-    normalize_rollout_schedule,
     sample,
     sample_edit,
     select_image_buckets,
@@ -44,38 +41,43 @@ from .pipeline_common import (
 class DreamLite2Pipeline:
     """Load DreamLite2 EMA checkpoint and generate images on one device."""
 
-    default_num_inference_steps: int | None = None
-    default_guidance_scale: float | None = None
+    default_num_inference_steps = 20
+    default_guidance_scale = 7.5
     cfg_free: bool = False
 
     def __init__(
         self,
         *,
         checkpoint: str | Path,
-        qwen_path: str | Path,
-        taef2_path: str | Path,
+        qwen_path: str | Path | None = None,
+        taef2_path: str | Path | None = None,
         model_config: str | Path | None = None,
         dtype: torch.dtype = torch.bfloat16,
         device_backend: str = "cuda",
         vae_scaling_factor: float = 1.137,
         vae_shift_factor: float = 0.0,
-        dynamic_time_shift: bool = True,
-        rollout_schedule: str = DEFAULT_ROLLOUT_SCHEDULE,
         local_files_only: bool = True,
     ) -> None:
-        rollout_schedule = normalize_rollout_schedule(rollout_schedule)
-        if rollout_schedule not in (DEFAULT_ROLLOUT_SCHEDULE, STUDENT_DEFAULT_SCHEDULE):
-            raise ValueError(f"Unsupported rollout schedule: {rollout_schedule}")
-
         torch.set_grad_enabled(False)
         checkpoint_path = Path(checkpoint).expanduser().resolve()
         filename = "diffusion_pytorch_model.safetensors"
-        if checkpoint_path.is_dir():
+        tokenizer_path = None
+        if (checkpoint_path / "transformer").is_dir():
+            model_dir = checkpoint_path
+            checkpoint_path = model_dir / "transformer" / filename
+            if qwen_path is None:
+                qwen_path = model_dir / "text_encoder"
+                tokenizer_path = model_dir / "tokenizer"
+            if taef2_path is None:
+                taef2_path = model_dir / "vae" / filename
+        elif checkpoint_path.is_dir():
             checkpoint_path /= filename
         elif checkpoint_path.is_file() and checkpoint_path.name != filename:
             raise ValueError(f"Checkpoint file must be named {filename}")
         if not checkpoint_path.is_file() or checkpoint_path.stat().st_size == 0:
             raise FileNotFoundError(f"Missing or empty weight file: {checkpoint_path}")
+        if qwen_path is None or taef2_path is None:
+            raise ValueError("Provide qwen_path and taef2_path for a standalone transformer checkpoint")
 
         if model_config is None:
             model_config = checkpoint_path.with_name("config.json")
@@ -86,6 +88,7 @@ class DreamLite2Pipeline:
             "cpu",
             dtype,
             local_files_only=local_files_only,
+            tokenizer_path=tokenizer_path,
         )
         caption_channels = int(config.get("caption_channels", -1))
         qwen_hidden_size = int(self.text_encoder.config.get_text_config().hidden_size)
@@ -103,13 +106,7 @@ class DreamLite2Pipeline:
         ).to(device="cpu", dtype=dtype)
         self.vae.requires_grad_(False).eval()
 
-        self.scheduler = build_scheduler(
-            dynamic_time_shift=(
-                dynamic_time_shift and rollout_schedule == STUDENT_DEFAULT_SCHEDULE
-            ),
-            rollout_schedule=rollout_schedule,
-        )
-        self.rollout_schedule = rollout_schedule
+        self.scheduler = build_scheduler()
         self.dtype = dtype
         self.device_backend = device_backend
         self.device = "cpu"
@@ -122,12 +119,12 @@ class DreamLite2Pipeline:
         cls,
         checkpoint: str | Path,
         *,
-        qwen_path: str | Path,
-        taef2_path: str | Path,
+        qwen_path: str | Path | None = None,
+        taef2_path: str | Path | None = None,
         model_config: str | Path | None = None,
         **kwargs: Any,
     ) -> "DreamLite2Pipeline":
-        """Load external EMA, Qwen3.5 and TAEF2 weights on CPU."""
+        """Load a model bundle or standalone EMA, Qwen3.5 and TAEF2 weights on CPU."""
 
         return cls(
             checkpoint=checkpoint,
@@ -159,11 +156,9 @@ class DreamLite2Pipeline:
     def resolve_num_inference_steps(self, num_inference_steps: int | None) -> int:
         """Use the requested step count or the default for this pipeline."""
 
-        if num_inference_steps is not None:
-            return num_inference_steps
-        if self.default_num_inference_steps is not None:
+        if num_inference_steps is None:
             return self.default_num_inference_steps
-        return 20 if self.rollout_schedule == DEFAULT_ROLLOUT_SCHEDULE else 30
+        return num_inference_steps
 
     @torch.no_grad()
     def __call__(
@@ -188,12 +183,7 @@ class DreamLite2Pipeline:
         if self.cfg_free:
             guidance_scale = 1.0
         elif guidance_scale is None:
-            if self.default_guidance_scale is not None:
-                guidance_scale = self.default_guidance_scale
-            elif self.rollout_schedule == DEFAULT_ROLLOUT_SCHEDULE:
-                guidance_scale = 7.5
-            else:
-                guidance_scale = 4.5
+            guidance_scale = self.default_guidance_scale
         if image is not None:
             references = [image]
             references.extend(list(reference_images or ()))
@@ -249,7 +239,6 @@ class DreamLite2Pipeline:
             device=self.device,
             dtype=self.dtype,
             vae_scale_factor=VAE_SCALE_FACTOR,
-            rollout_schedule=self.rollout_schedule,
         )
 
     @torch.no_grad()
@@ -279,9 +268,7 @@ class DreamLite2Pipeline:
         if num_inference_steps <= 0:
             raise ValueError("num_inference_steps must be positive")
         if text_guidance_scale is None:
-            text_guidance_scale = (
-                4.0 if self.rollout_schedule == DEFAULT_ROLLOUT_SCHEDULE else 3.5
-            )
+            text_guidance_scale = 4.0
         if text_guidance_scale < 0 or image_guidance_scale < 0:
             raise ValueError("Edit guidance scales must be non-negative")
 
@@ -335,6 +322,5 @@ class DreamLite2Pipeline:
             device=self.device,
             dtype=self.dtype,
             vae_scale_factor=VAE_SCALE_FACTOR,
-            rollout_schedule=self.rollout_schedule,
             cfg_free=self.cfg_free,
         )

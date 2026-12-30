@@ -69,17 +69,6 @@ TIME_SHIFT_BASE = 0.5
 TIME_SHIFT_MAX = 1.15
 
 
-DEFAULT_ROLLOUT_SCHEDULE = "default"
-BASE_DEFAULT_SCHEDULE = "base_default"
-STUDENT_DEFAULT_SCHEDULE = "student_default"
-
-
-def normalize_rollout_schedule(rollout_schedule: str) -> str:
-    if rollout_schedule == BASE_DEFAULT_SCHEDULE:
-        return DEFAULT_ROLLOUT_SCHEDULE
-    return rollout_schedule
-
-
 def calculate_time_shift_mu(
     image_seq_len: int,
     base_image_seq_len: int = TIME_SHIFT_BASE_IMAGE_SEQ_LEN,
@@ -92,31 +81,13 @@ def calculate_time_shift_mu(
     return float(image_seq_len * slope + intercept)
 
 
-def build_scheduler(
-    dynamic_time_shift: bool = True,
-    *,
-    rollout_schedule: str = DEFAULT_ROLLOUT_SCHEDULE,
-) -> FlowMatchEulerDiscreteScheduler:
-    """
-    Construct the scheduler used by DreamLite2 inference.
-    """
-
-    if normalize_rollout_schedule(rollout_schedule) == DEFAULT_ROLLOUT_SCHEDULE:
-        return FlowMatchEulerDiscreteScheduler(
-            num_train_timesteps=1000,
-            shift=3.0,
-            use_dynamic_shifting=True,
-            base_image_seq_len=TIME_SHIFT_BASE_IMAGE_SEQ_LEN,
-            max_image_seq_len=TIME_SHIFT_MAX_IMAGE_SEQ_LEN,
-            base_shift=TIME_SHIFT_BASE,
-            max_shift=TIME_SHIFT_MAX,
-            time_shift_type="exponential",
-        )
+def build_scheduler() -> FlowMatchEulerDiscreteScheduler:
+    """Construct the shared DreamLite2 scheduler."""
 
     return FlowMatchEulerDiscreteScheduler(
         num_train_timesteps=1000,
-        shift=1.0,
-        use_dynamic_shifting=dynamic_time_shift,
+        shift=3.0,
+        use_dynamic_shifting=True,
         base_image_seq_len=TIME_SHIFT_BASE_IMAGE_SEQ_LEN,
         max_image_seq_len=TIME_SHIFT_MAX_IMAGE_SEQ_LEN,
         base_shift=TIME_SHIFT_BASE,
@@ -144,54 +115,29 @@ def _configure_sampling_timesteps(
     num_steps: int,
     height: int,
     width: int,
-    latent_height: int,
-    latent_width: int,
     vae_scale_factor: int,
-    rollout_schedule: str,
     device: str,
 ) -> None:
-    rollout_schedule = normalize_rollout_schedule(rollout_schedule)
-    if rollout_schedule == DEFAULT_ROLLOUT_SCHEDULE:
-        # Match the shared default sigma grid and patchified latent time shift.
-        patchified_factor = int(vae_scale_factor) * 2
-        if (
-            patchified_factor <= 0
-            or height % patchified_factor
-            or width % patchified_factor
-        ):
-            raise ValueError(
-                "Default schedule height/width must be divisible by "
-                f"{patchified_factor}: {height}x{width}"
-            )
-        image_seq_len = (height // patchified_factor) * (width // patchified_factor)
-        mu = calculate_time_shift_mu(
-            image_seq_len,
-            int(scheduler.config.get("base_image_seq_len", 256)),
-            int(scheduler.config.get("max_image_seq_len", 4096)),
-            float(scheduler.config.get("base_shift", 0.5)),
-            float(scheduler.config.get("max_shift", 1.15)),
+    patchified_factor = int(vae_scale_factor) * 2
+    if patchified_factor <= 0 or height % patchified_factor or width % patchified_factor:
+        raise ValueError(
+            "Sampling height and width must be divisible by "
+            f"{patchified_factor}: {height}x{width}"
         )
+    image_seq_len = (height // patchified_factor) * (width // patchified_factor)
+    mu = calculate_time_shift_mu(
+        image_seq_len,
+        int(scheduler.config.get("base_image_seq_len", 256)),
+        int(scheduler.config.get("max_image_seq_len", 4096)),
+        float(scheduler.config.get("base_shift", 0.5)),
+        float(scheduler.config.get("max_shift", 1.15)),
+    )
+    if bool(scheduler.config.get("use_flow_sigmas", False)):
+        scheduler.set_timesteps(num_steps, device=device, mu=mu)
+    else:
         sigmas = np.linspace(1.0, 1.0 / num_steps, num_steps)
-        if bool(scheduler.config.get("use_flow_sigmas", False)):
-            scheduler.set_timesteps(num_steps, device=device, mu=mu)
-        else:
-            scheduler.set_timesteps(sigmas=sigmas.tolist(), device=device, mu=mu)
-        scheduler.set_begin_index(0)
-        return
-    if rollout_schedule != STUDENT_DEFAULT_SCHEDULE:
-        raise ValueError(f"Unsupported rollout schedule: {rollout_schedule}")
-
-    timestep_kwargs: dict[str, Any] = {}
-    if bool(scheduler.config.get("use_dynamic_shifting", False)):
-        image_seq_len = latent_height * latent_width // 4
-        timestep_kwargs["mu"] = calculate_time_shift_mu(
-            image_seq_len,
-            int(scheduler.config.get("base_image_seq_len", 256)),
-            int(scheduler.config.get("max_image_seq_len", 4096)),
-            float(scheduler.config.get("base_shift", 0.5)),
-            float(scheduler.config.get("max_shift", 1.15)),
-        )
-    scheduler.set_timesteps(num_steps, device=device, **timestep_kwargs)
+        scheduler.set_timesteps(sigmas=sigmas.tolist(), device=device, mu=mu)
+    scheduler.set_begin_index(0)
 
 
 def _decode_latents(
@@ -284,7 +230,6 @@ def sample(
     device: str,
     dtype: torch.dtype,
     vae_scale_factor: int = 8,
-    rollout_schedule: str = STUDENT_DEFAULT_SCHEDULE,
 ) -> list[Image.Image]:
     """Generate one batch with classifier-free guidance batched in one pass."""
 
@@ -313,10 +258,7 @@ def sample(
         num_steps=num_steps,
         height=height,
         width=width,
-        latent_height=latent_height,
-        latent_width=latent_width,
         vae_scale_factor=vae_scale_factor,
-        rollout_schedule=rollout_schedule,
         device=device,
     )
     do_cfg = guidance_scale > 1.0
@@ -392,13 +334,15 @@ def load_qwen(
     device: str,
     dtype: torch.dtype,
     local_files_only: bool = True,
+    *,
+    tokenizer_path: str | Path | None = None,
 ) -> tuple[Any, Any]:
     """Load the tokenizer and exact Qwen3.5 conditional-generation model."""
 
     import transformers
 
     tokenizer = transformers.AutoTokenizer.from_pretrained(
-        model_path,
+        model_path if tokenizer_path is None else tokenizer_path,
         trust_remote_code=True,
         local_files_only=local_files_only,
     )
@@ -659,7 +603,6 @@ def sample_edit(
     device: str,
     dtype: torch.dtype,
     vae_scale_factor: int = 8,
-    rollout_schedule: str = STUDENT_DEFAULT_SCHEDULE,
     cfg_free: bool = False,
 ) -> list[Image.Image]:
     """Denoise one target using an ordered source/reference image list.
@@ -698,10 +641,7 @@ def sample_edit(
         num_steps=num_steps,
         height=height,
         width=width,
-        latent_height=latent_height,
-        latent_width=latent_width,
         vae_scale_factor=vae_scale_factor,
-        rollout_schedule=rollout_schedule,
         device=device,
     )
 
