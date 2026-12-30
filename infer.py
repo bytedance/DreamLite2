@@ -33,8 +33,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dtype", choices=("bf16", "fp16"), default="bf16")
     parser.add_argument("--height", type=int)
     parser.add_argument("--width", type=int)
-    parser.add_argument("--num-steps", type=int)
-    parser.add_argument("--guidance-scale", type=float)
+    parser.add_argument("--num-steps", type=int, default=20)
+    parser.add_argument("--guidance-scale", type=float, default=7.5)
     parser.add_argument("--text-guidance-scale", type=float, default=4.0)
     parser.add_argument("--image-guidance-scale", type=float, default=1.5)
     parser.add_argument("--seed", type=int, default=0)
@@ -44,16 +44,11 @@ def build_parser() -> argparse.ArgumentParser:
 def run_inference(args: argparse.Namespace, pipeline_class: type[DreamLite2Pipeline]) -> None:
     from diffusers.utils import load_image
 
-    if (args.width is None) != (args.height is None):
-        raise SystemExit("--width and --height must be provided together")
-
     images = [load_image(str(Path(path).expanduser())) for path in args.image]
     source = images[0] if images else None
     width, height = source.size if source is not None else (1024, 1024)
-    if args.width is not None:
-        width, height = args.width, args.height
-        if width <= 0 or height <= 0:
-            raise SystemExit("--width and --height must be positive")
+    width = width if args.width is None else args.width
+    height = height if args.height is None else args.height
 
     inference_width, inference_height = width, height
     if source is None:

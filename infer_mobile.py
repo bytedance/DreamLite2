@@ -20,6 +20,7 @@ from infer import build_parser, run_inference
 def main() -> None:
     parser = build_parser()
     parser.add_argument("--model_id", type=str, default="./models/DreamLite2-mobile")
+    parser.set_defaults(num_steps=DreamLite2MobilePipeline.default_num_inference_steps)
     run_inference(parser.parse_args(), DreamLite2MobilePipeline)
 
 
