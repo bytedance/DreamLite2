@@ -4,12 +4,25 @@
 </h1>
 
 <p align="center">
-  <a href="https://huggingface.co/ByteDance/DreamLite2"><strong>🤗 Model Weights</strong></a> &nbsp;·&nbsp;
-  <a href="https://huggingface.co/spaces/ECHRAO/DreamLite2"><strong>🤗 Live Demo</strong></a> &nbsp;·&nbsp;
-  <a href="https://arxiv.org/abs/2612.12225">Paper</a> &nbsp;·&nbsp;
-  <a href="https://echrao.github.io/DreamLite2/">Project Page</a> &nbsp;·&nbsp;
-  <a href="https://github.com/ByteVisionLab/DreamLite">DreamLite 1</a> &nbsp;·&nbsp;
-  <a href="https://carlofkl.github.io/MoI-Bench-project/">MoI-Bench</a>
+  <a href="https://huggingface.co/ByteDance/DreamLite2">
+    <img src="https://img.shields.io/badge/Weights-DreamLite2-E4B600?style=flat&amp;logo=huggingface&amp;logoColor=FFD21E" alt="Weights: DreamLite2" height="28">
+  </a>
+  <a href="https://huggingface.co/spaces/ECHRAO/DreamLite2">
+    <img src="https://img.shields.io/badge/Hugging%20Face-Spaces-2387C5?style=flat&amp;logo=huggingface&amp;logoColor=FFD21E" alt="Hugging Face: Spaces" height="28">
+  </a>
+  <a href="https://arxiv.org/abs/2612.12225">
+    <img src="https://img.shields.io/badge/Paper-DreamLite2-B3262D?style=flat&amp;logo=arxiv&amp;logoColor=white" alt="Paper: DreamLite2" height="28">
+  </a>
+  <br>
+  <a href="https://echrao.github.io/DreamLite2/">
+    <img src="https://img.shields.io/badge/Project%20Page-Showcase-70AD17?style=flat&amp;logo=googleanalytics&amp;logoColor=white" alt="Project Page: Showcase" height="28">
+  </a>
+  <a href="https://github.com/ByteVisionLab/DreamLite">
+    <img src="https://img.shields.io/badge/Previous%20Work-DreamLite-7C52B8?style=flat&amp;logo=github&amp;logoColor=white" alt="Previous Work: DreamLite" height="28">
+  </a>
+  <a href="https://carlofkl.github.io/MoI-Bench-project/">
+    <img src="https://img.shields.io/badge/Benchmark-MoI--Bench-E89113?style=flat&amp;logo=googleanalytics&amp;logoColor=white" alt="Benchmark: MoI-Bench" height="28">
+  </a>
 </p>
 
 ## 🌿 Overview
