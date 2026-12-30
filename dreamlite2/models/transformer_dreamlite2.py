@@ -25,10 +25,7 @@ from diffusers.configuration_utils import ConfigMixin, register_to_config
 from diffusers.loaders import FromOriginalModelMixin, PeftAdapterMixin
 from diffusers.utils import logging
 from diffusers.models.attention import AttentionMixin
-from diffusers.models.attention_processor import (
-    Attention,
-    SanaLinearAttnProcessor2_0,
-)
+from diffusers.models.attention_processor import Attention, SanaLinearAttnProcessor2_0
 from diffusers.models.embeddings import (
     PixArtAlphaTextProjection,
     TimestepEmbedding,
@@ -137,10 +134,7 @@ class DreamLite2ConvNeXtBlock(nn.Module):
 
         # FiLM conditioning (optional)
         if time_emb_dim is not None:
-            self.film = nn.Sequential(
-                nn.SiLU(),
-                nn.Linear(time_emb_dim, 2 * dim),
-            )
+            self.film = nn.Sequential(nn.SiLU(), nn.Linear(time_emb_dim, 2 * dim))
             nn.init.zeros_(self.film[-1].weight)
             nn.init.zeros_(self.film[-1].bias)
         else:
@@ -421,12 +415,8 @@ class DreamLite2RoPELinearAttnProcessor:
         hidden_states = num / den_safe
 
         if os.environ.get("DREAMLITE_DEBUG_ATTN", "0") == "1":
-            threshold = float(
-                os.environ.get("DREAMLITE_DEBUG_ATTN_THRESHOLD", "100.0")
-            )
-            max_prints = int(
-                os.environ.get("DREAMLITE_DEBUG_ATTN_MAX_PRINTS", "20")
-            )
+            threshold = float(os.environ.get("DREAMLITE_DEBUG_ATTN_THRESHOLD", "100.0"))
+            max_prints = int(os.environ.get("DREAMLITE_DEBUG_ATTN_MAX_PRINTS", "20"))
             output_abs = hidden_states.detach().float().abs()
             den_flat = den.detach().float().reshape(-1)
             if (
@@ -448,9 +438,7 @@ class DreamLite2RoPELinearAttnProcessor:
                     ratio_index_tuple.append(remaining_index % dimension)
                     remaining_index //= dimension
                 ratio_index_tuple.reverse()
-                ratio_batch, ratio_head, ratio_channel, ratio_token = (
-                    ratio_index_tuple
-                )
+                ratio_batch, ratio_head, ratio_channel, ratio_token = ratio_index_tuple
                 ratio_num = num.detach().float()[
                     ratio_batch, ratio_head, ratio_channel, ratio_token
                 ]
@@ -1081,14 +1069,7 @@ class DreamLite2Transformer2DModel(ModelMixin, AttentionMixin, ConfigMixin, Peft
             )
         return self._rope_cache[key]
 
-    def _get_image_rope(
-        self,
-        height: int,
-        width: int,
-        t_index: int,
-        device,
-        dtype,
-    ):
+    def _get_image_rope(self, height: int, width: int, t_index: int, device, dtype):
         """RoPE table for one image grid at an explicit image identity.
 
         Edit packs target and reference images along the token sequence.  The
@@ -1177,18 +1158,10 @@ class DreamLite2Transformer2DModel(ModelMixin, AttentionMixin, ConfigMixin, Peft
                 "ref_latents must be a mapping produced by the ragged Edit "
                 f"VAE path, got {type(ref_latents).__name__}"
             )
-        required = {
-            "latents",
-            "batch_idx",
-            "slot_idx",
-            "batch_size",
-            "num_ref",
-        }
+        required = {"latents", "batch_idx", "slot_idx", "batch_size", "num_ref"}
         missing = sorted(required.difference(ref_latents))
         if missing:
-            raise ValueError(
-                f"ref_latents is missing required fields: {missing}"
-            )
+            raise ValueError(f"ref_latents is missing required fields: {missing}")
 
         batch_size = int(hidden_states.shape[0])
         reported_batch_size = int(ref_latents["batch_size"])
@@ -1199,9 +1172,7 @@ class DreamLite2Transformer2DModel(ModelMixin, AttentionMixin, ConfigMixin, Peft
             )
         num_ref = int(ref_latents["num_ref"])
         if num_ref <= 0:
-            raise ValueError(
-                f"ref_latents num_ref must be positive, got {num_ref}"
-            )
+            raise ValueError(f"ref_latents num_ref must be positive, got {num_ref}")
 
         latent_list = ref_latents["latents"]
         if not isinstance(latent_list, (list, tuple)):
@@ -1521,12 +1492,8 @@ class DreamLite2Transformer2DModel(ModelMixin, AttentionMixin, ConfigMixin, Peft
             # grouped for efficient shared-Down execution, then scattered back
             # by explicit (batch, slot) metadata. Only target skips continue to
             # the Up wing below.
-            reference_grids = [
-                [None] * num_ref for _ in range(batch_size)
-            ]
-            reference_tokens = [
-                [None] * num_ref for _ in range(batch_size)
-            ]
+            reference_grids = [[None] * num_ref for _ in range(batch_size)]
+            reference_tokens = [[None] * num_ref for _ in range(batch_size)]
             shape_groups: dict[tuple[int, int], list[int]] = {}
             for flat_index, latent in enumerate(reference_latents):
                 shape = (int(latent.shape[1]), int(latent.shape[2]))
@@ -1565,10 +1532,7 @@ class DreamLite2Transformer2DModel(ModelMixin, AttentionMixin, ConfigMixin, Peft
                 group_tokens = reference_middle.flatten(2).transpose(1, 2)
                 for group_index, flat_index in enumerate(flat_indices):
                     owner_batch, owner_slot = reference_placements[flat_index]
-                    reference_grids[owner_batch][owner_slot] = (
-                        ref_mid_h,
-                        ref_mid_w,
-                    )
+                    reference_grids[owner_batch][owner_slot] = (ref_mid_h, ref_mid_w)
                     reference_tokens[owner_batch][owner_slot] = (
                         group_tokens[group_index]
                     )

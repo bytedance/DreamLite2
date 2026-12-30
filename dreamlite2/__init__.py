@@ -56,8 +56,4 @@ from .pipelines import DreamLite2MobilePipeline, DreamLite2Pipeline
 
 __version__ = "1.0.0"
 
-__all__ = [
-    "DreamLite2Pipeline",
-    "DreamLite2MobilePipeline",
-    "__version__",
-]
+__all__ = ["DreamLite2Pipeline", "DreamLite2MobilePipeline", "__version__"]

@@ -73,12 +73,7 @@ def get_3d_mrope_freqs(
     return embedding.cos().to(dtype), embedding.sin().to(dtype)
 
 
-def build_grid_positions(
-    height: int,
-    width: int,
-    t_index: int = 0,
-    device=None,
-):
+def build_grid_positions(height: int, width: int, t_index: int = 0, device=None):
     """Return row-major time/height/width position vectors for one grid."""
 
     rows = torch.arange(height, device=device)

@@ -3,6 +3,5 @@ accelerate
 diffusers
 numpy
 Pillow
-PyYAML
 safetensors
 transformers>=5.16.1

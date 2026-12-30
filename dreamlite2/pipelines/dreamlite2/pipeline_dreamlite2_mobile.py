@@ -18,7 +18,7 @@ from .pipeline_dreamlite2 import DreamLite2Pipeline
 
 
 class DreamLite2MobilePipeline(DreamLite2Pipeline):
-    """Run distilled DreamLite2 weights with four single-branch denoising steps.
+    """Run the distilled weights with four CFG-free denoising steps by default.
 
     The Mobile checkpoint has the same transformer architecture as Base but
     different learned weights and a different inference contract: it does not

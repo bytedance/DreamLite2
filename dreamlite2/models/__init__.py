@@ -3,8 +3,4 @@
 from .taef2 import TAEF2Wrapper, load_taef2
 from .transformer_dreamlite2 import DreamLite2Transformer2DModel
 
-__all__ = [
-    "DreamLite2Transformer2DModel",
-    "TAEF2Wrapper",
-    "load_taef2",
-]
+__all__ = ["DreamLite2Transformer2DModel", "TAEF2Wrapper", "load_taef2"]

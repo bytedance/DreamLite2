@@ -20,7 +20,8 @@ dreamlite2/
 
 ## Required weights
 
-- A DreamLite2 Base or Mobile checkpoint.
+- A downloaded DreamLite2 directory, such as `models/base` or `models/mobile`, with
+  `config.json` and `diffusion_pytorch_model.safetensors` side by side.
 - A complete Qwen3.5-0.8B directory.
 - `taef2.safetensors`.
 
@@ -34,15 +35,18 @@ python -m pip install -r requirements.txt
 
 ## Command-line inference
 
+The number of `--image` arguments selects the task. Use zero for T2I, one for
+Edit, or two or more for Compose. For Compose, the first image is the source and
+the remaining images are references in the order supplied.
+
 ```bash
 cd /path/to/dreamlite2_upload
 
 python infer_dreamlite2.py \
-  /path/to/dreamlite2-checkpoint \
+  /path/to/models/base \
   --model-variant base \
   --qwen-path /path/to/Qwen3.5-0.8B \
   --taef2-path /path/to/taef2.safetensors \
-  --task t2i \
   --prompt "A wide-angle photograph of a lone American bison in a misty geothermal landscape." \
   --output bison.png \
   --device-backend ascend \
@@ -51,53 +55,61 @@ python infer_dreamlite2.py \
   --width 1024 \
   --num-steps 20 \
   --guidance-scale 7.5 \
-  --rollout-schedule base_default \
+  --rollout-schedule default \
   --seed 0
 ```
 
-The Mobile checkpoint uses four CFG-free denoising steps. Select it with:
+The Mobile checkpoint defaults to four CFG-free denoising steps.
 
 ```bash
 python infer_dreamlite2.py \
-  /path/to/dreamlite2-mobile \
+  /path/to/models/mobile \
   --model-variant mobile \
   --qwen-path /path/to/Qwen3.5-0.8B \
   --taef2-path /path/to/taef2.safetensors \
-  --task t2i \
   --prompt "A cinematic photograph of an astronaut on the moon." \
   --output mobile.png \
   --device-backend ascend \
   --device cuda:0 \
-  --rollout-schedule base_default
+  --rollout-schedule default
 ```
 
-The Mobile pipeline defaults to four steps and forces T2I/Edit/Compose to one conditional branch. Guidance arguments are not used for Mobile inference.
+The Mobile pipeline uses one conditional branch for T2I, Edit, and Compose.
+Use `--num-steps` to override the default step count.
 
-Use `--device-backend cuda` on NVIDIA GPUs. On Huawei devices use `--device-backend ascend`; the code loads `torch_npu.contrib.transfer_to_npu` before any device operation.
+Base and Mobile share the default sampling schedule. The CLI and Python API accept the earlier `base_default` spelling as an alias for `default`.
 
-Single-image editing and multi-image Compose share the same entrypoint and are selected with `--task`. `--text-guidance-scale` and `--image-guidance-scale` default to the benchmark values `EDIT_GUIDANCE_SCALE=4.0` and `IMAGE_GUIDANCE_SCALE=1.5`:
+CUDA is the default backend. On Huawei Ascend, pass `--device-backend ascend`
+with `--device cuda:0`. The pipeline loads `torch_npu.contrib.transfer_to_npu`
+before moving the model components to the device.
+
+For Edit and Compose, `--text-guidance-scale` and `--image-guidance-scale`
+default to the benchmark values `4.0` and `1.5`, respectively.
 
 When `--width` and `--height` are omitted, Edit follows the source-image
-dimensions and Compose follows the first Base/Source Image dimensions. Sizes
-that are not multiples of 32 are aligned internally for inference and restored
-exactly in the saved image. Pass both options together to override the output
-size. T2I continues to default to 1024×1024.
+dimensions and Compose follows the first Base/Source Image dimensions for the
+saved output. Both infer at the closest aspect ratio among the 17 built-in
+buckets. The source uses the target bucket; each additional reference uses the
+closest bucket with the same token count. Results are resized to the exact
+requested output dimensions on save. Pass both options together to override
+the output size and select the inference bucket by that aspect ratio. Python
+Pipeline calls return images at the selected bucket size. T2I continues to
+default to 1024×1024.
 
 ```bash
 # Edit: one source image
-python infer_dreamlite2.py <checkpoint> \
+python infer_dreamlite2.py /path/to/models/base \
   --qwen-path /path/to/Qwen3.5-0.8B \
   --taef2-path /path/to/taef2.safetensors \
-  --task edit --image source.png \
+  --image source.png \
   --prompt "Make the sky a dramatic sunset." \
   --output edited.png
 
 # Compose: base image plus ordered reference images
-python infer_dreamlite2.py <checkpoint> \
+python infer_dreamlite2.py /path/to/models/base \
   --qwen-path /path/to/Qwen3.5-0.8B \
   --taef2-path /path/to/taef2.safetensors \
-  --task compose --image base.png \
-  --reference-image ref1.png --reference-image ref2.png \
+  --image base.png --image ref1.png --image ref2.png \
   --prompt "Place the person from the reference into the base scene." \
   --output composed.png
 ```

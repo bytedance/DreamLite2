@@ -20,56 +20,42 @@ from pathlib import Path
 import torch
 from PIL import Image, ImageOps
 
+from dreamlite2 import DreamLite2MobilePipeline, DreamLite2Pipeline
+from dreamlite2.pipelines.dreamlite2.pipeline_common import (
+    DEFAULT_ROLLOUT_SCHEDULE,
+    STUDENT_DEFAULT_SCHEDULE,
+    normalize_rollout_schedule,
+)
 
 PROJECT_DIR = Path(__file__).resolve().parent
-
-from dreamlite2 import DreamLite2MobilePipeline, DreamLite2Pipeline
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="DreamLite2 T2I / Edit / Compose inference"
     )
-    parser.add_argument("checkpoint", help="DreamLite2 checkpoint directory")
+    parser.add_argument("checkpoint", help="DreamLite2 Base or Mobile model directory")
     parser.add_argument(
         "--model-variant",
         choices=("base", "mobile"),
         default="base",
-        help="Base uses CFG; Mobile uses distilled four-step CFG-free inference",
+        help="Base uses CFG. Mobile defaults to four CFG-free steps.",
     )
     parser.add_argument("--qwen-path", required=True, help="Qwen3.5-0.8B directory")
     parser.add_argument("--taef2-path", required=True, help="TAEF2 weight file")
-    parser.add_argument("--model-config", default=None)
-    parser.add_argument(
-        "--task",
-        choices=("t2i", "edit", "compose"),
-        default="t2i",
-        help="t2i: text-to-image; edit: one source image; compose: source + references",
-    )
+    parser.add_argument("--model-config", help="Override the model directory's config.json")
     parser.add_argument("--prompt", required=True)
+    parser.add_argument("--output", default=str(PROJECT_DIR / "outputs" / "dreamlite2.png"),)
     parser.add_argument(
-        "--output",
-        default=str(PROJECT_DIR / "outputs" / "dreamlite2.png"),
-    )
-    parser.add_argument(
-        "--image",
-        "--input-image",
-        "--base-image",
-        dest="image",
-        default=None,
-        help="Source/base image for --task edit or --task compose",
-    )
-    parser.add_argument(
-        "--reference-image",
-        action="append",
-        default=None,
-        help="Reference image 2+ for --task compose; repeat for each reference",
+        "--image", dest="images", action="append", default=[],
+        help="Source image. Repeat to add reference images in order.",
     )
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument(
         "--device-backend",
-        choices=("auto", "ascend", "cuda"),
-        default="auto",
+        choices=("cuda", "ascend"),
+        default="cuda",
+        help="Inference backend. Defaults to CUDA.",
     )
     parser.add_argument("--dtype", choices=("bf16", "fp16"), default="bf16")
     parser.add_argument(
@@ -111,9 +97,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--rollout-schedule",
-        choices=("base_default", "student_default"),
-        default="base_default",
-        help="Sampling schedule; base_default is the default",
+        type=normalize_rollout_schedule,
+        choices=(DEFAULT_ROLLOUT_SCHEDULE, STUDENT_DEFAULT_SCHEDULE),
+        default=DEFAULT_ROLLOUT_SCHEDULE,
+        help="Denoising schedule for Base and Mobile",
     )
     return parser.parse_args()
 
@@ -126,38 +113,8 @@ def _load_rgb(path: str | Path) -> Image.Image:
         return ImageOps.exif_transpose(image).convert("RGB")
 
 
-def _load_task_images(args: argparse.Namespace) -> list[Image.Image]:
-    if args.task == "t2i":
-        if args.image is not None or args.reference_image:
-            raise SystemExit(
-                "--task t2i does not accept --image/--reference-image"
-            )
-        return []
-    if args.task == "edit":
-        if args.image is None:
-            raise SystemExit("--task edit requires --image/--input-image")
-        if args.reference_image:
-            raise SystemExit(
-                "--task edit accepts one image; use --task compose for references"
-            )
-        return [_load_rgb(args.image)]
-    if args.image is None:
-        raise SystemExit("--task compose requires --image/--base-image")
-    if not args.reference_image:
-        raise SystemExit(
-            "--task compose requires at least one --reference-image"
-        )
-    return [
-        _load_rgb(args.image),
-        *[_load_rgb(path) for path in args.reference_image],
-    ]
-
-
 def _resolve_output_size(
-    task: str,
-    images: list[Image.Image],
-    width: int | None,
-    height: int | None,
+    source_image: Image.Image | None, width: int | None, height: int | None
 ) -> tuple[int, int]:
     if (width is None) != (height is None):
         raise SystemExit("--width and --height must be provided together")
@@ -165,11 +122,9 @@ def _resolve_output_size(
         if width <= 0 or height <= 0:
             raise SystemExit("--width and --height must be positive")
         return width, height
-    if task == "t2i":
+    if source_image is None:
         return 1024, 1024
-    if not images:
-        raise RuntimeError(f"{task} requires a source image")
-    source_width, source_height = images[0].size
+    source_width, source_height = source_image.size
     if source_width <= 0 or source_height <= 0:
         raise ValueError("Source image dimensions must be positive")
     return source_width, source_height
@@ -181,11 +136,7 @@ def _inference_size(width: int, height: int) -> tuple[int, int]:
     return ((width + 31) // 32 * 32, (height + 31) // 32 * 32)
 
 
-def _restore_output_size(
-    image: Image.Image,
-    width: int,
-    height: int,
-) -> Image.Image:
+def _restore_output_size(image: Image.Image, width: int, height: int) -> Image.Image:
     if image.size == (width, height):
         return image
     restored = image.resize((width, height), Image.Resampling.LANCZOS)
@@ -196,43 +147,30 @@ def _restore_output_size(
 def main() -> int:
     args = parse_args()
     dtype = torch.bfloat16 if args.dtype == "bf16" else torch.float16
-    task_images = _load_task_images(args)
-    output_width, output_height = _resolve_output_size(
-        args.task,
-        task_images,
-        args.width,
-        args.height,
-    )
-    inference_width, inference_height = _inference_size(
-        output_width,
-        output_height,
-    )
     pipeline_class = (
         DreamLite2MobilePipeline
         if args.model_variant == "mobile"
         else DreamLite2Pipeline
     )
-    num_steps = args.num_steps
-    if num_steps is None:
-        num_steps = (
-            4
-            if args.model_variant == "mobile"
-            else 20 if args.rollout_schedule == "base_default" else 30
-        )
-    guidance_scale = args.guidance_scale
-    if args.model_variant == "mobile":
-        guidance_scale = 1.0
-    elif guidance_scale is None:
-        guidance_scale = 7.5 if args.rollout_schedule == "base_default" else 4.5
-
+    images: list[Image.Image] = []
     output_image = None
     try:
-        print(
-            f"[task] {args.task} variant={args.model_variant} "
-            f"schedule={args.rollout_schedule} steps={num_steps} "
-            f"size={output_width}x{output_height} "
-            f"dtype={args.dtype}"
+        for path in args.images:
+            images.append(_load_rgb(path))
+        source_image = images[0] if images else None
+        reference_images = images[1:]
+        output_width, output_height = _resolve_output_size(
+            source_image, args.width, args.height
         )
+        inference_width, inference_height = output_width, output_height
+        if source_image is None:
+            task = "t2i"
+            inference_width, inference_height = _inference_size(
+                output_width, output_height
+            )
+        else:
+            task = "compose" if reference_images else "edit"
+
         pipe = pipeline_class.from_pretrained(
             args.checkpoint,
             qwen_path=args.qwen_path,
@@ -242,37 +180,31 @@ def main() -> int:
             device_backend=args.device_backend,
             rollout_schedule=args.rollout_schedule,
         )
+        num_steps = pipe.resolve_num_inference_steps(args.num_steps)
+        print(
+            f"[task] {task} variant={args.model_variant} "
+            f"schedule={args.rollout_schedule} steps={num_steps} "
+            f"size={output_width}x{output_height} "
+            f"dtype={args.dtype}"
+        )
         pipe.to(args.device)
 
         generator = torch.Generator().manual_seed(args.seed)
-        if args.task == "t2i":
-            output_image = pipe(
-                prompt=args.prompt,
-                generator=generator,
-                height=inference_height,
-                width=inference_width,
-                num_inference_steps=num_steps,
-                guidance_scale=guidance_scale,
-                output="images",
-            )[0]
-        else:
-            output_image = pipe.edit(
-                prompt=args.prompt,
-                images=task_images,
-                generator=generator,
-                height=inference_height,
-                width=inference_width,
-                num_inference_steps=num_steps,
-                text_guidance_scale=args.text_guidance_scale,
-                image_guidance_scale=args.image_guidance_scale,
-                output="images",
-            )[0]
+        output_image = pipe(
+            prompt=args.prompt,
+            image=source_image,
+            reference_images=reference_images,
+            generator=generator,
+            height=inference_height,
+            width=inference_width,
+            num_inference_steps=num_steps,
+            guidance_scale=args.guidance_scale,
+            text_guidance_scale=args.text_guidance_scale,
+            image_guidance_scale=args.image_guidance_scale,
+            output="images",
+        )[0]
 
-        output_image = _restore_output_size(
-            output_image,
-            output_width,
-            output_height,
-        )
+        output_image = _restore_output_size(output_image, output_width, output_height)
         output_path = Path(args.output).expanduser().resolve()
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_image.save(output_path)
@@ -281,7 +213,7 @@ def main() -> int:
     finally:
         if output_image is not None:
             output_image.close()
-        for image in task_images:
+        for image in images:
             image.close()
 
 
