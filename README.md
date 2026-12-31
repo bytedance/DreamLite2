@@ -42,6 +42,7 @@ DreamLite2 combines hybrid attention with lightweight latent compression to redu
 
 ## 📰 News
 
+- **[2026.12]** 🎉🎉🎉 Check out [AndroidDreamLite2](https://github.com/scsonic/AndroidDreamLite2), a community implementation of DreamLite2 for on-device image generation and editing on Android. Thanks to [scsonic](https://github.com/scsonic) for the contribution!
 - **[2026.12]** 🎉🎉🎉 We officially released the [inference code](./infer.py) and [model weights](https://huggingface.co/ByteDance/DreamLite2).
 - **[2026.12]** 🎉🎉🎉 Introducing DreamLite2! Check out our [project page](https://echrao.github.io/DreamLite2/) and [arXiv paper](https://arxiv.org/abs/2612.12225).
 
