@@ -34,11 +34,10 @@ DreamLite2 combines hybrid attention with lightweight latent compression to redu
   <img src="./assets/cover.webp" width="100%" alt="DreamLite2 generation and editing examples, including a jacket color change, a pencil sketch of a cat, and a crescent moon above a castle">
 </p>
 
-The VAE and downsampling wing map a 1024 × 1024 image to a 32 × 32 grid of visual tokens. The first two and last two DiT blocks use full attention, while the 16 middle blocks use linear attention.
 
 <p align="center">
   <img src="./assets/framework.png" width="100%" alt="DreamLite2 architecture showing the three input modes, the hybrid DiT block, and the downsampling and upsampling modules"><br>
-  <em>The overall unified architecture of DreamLite2.</em>
+  <em>The overall unified architecture of DreamLite2. The VAE and downsampling wing map a 1024 × 1024 image to a 32 × 32 grid of visual tokens. The first two and last two DiT blocks use full attention, while the 16 middle blocks use linear attention.</em>
 </p>
 
 ## 📰 News
