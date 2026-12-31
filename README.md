@@ -1,6 +1,5 @@
 <h1 align="center">
-  DreamLite2: Efficient On-Device Image Generation and Editing<br>
-  with Hybrid Diffusion Transformer
+  DreamLite2: Efficient On-Device Image Generation and Editing with Hybrid Diffusion Transformer
 </h1>
 
 <p align="center">
