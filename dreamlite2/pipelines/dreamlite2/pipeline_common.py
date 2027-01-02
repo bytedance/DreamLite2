@@ -176,6 +176,8 @@ def encode_reference_images(
     if len(buckets) != len(images):
         raise ValueError("Reference image and bucket counts must match")
     for image, (reference_height, reference_width) in zip(images, buckets):
+        if image.mode != "RGB":
+            image = image.convert("RGB")
         resized = image.resize(
             (reference_width, reference_height),
             Image.Resampling.LANCZOS,
