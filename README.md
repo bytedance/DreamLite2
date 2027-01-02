@@ -42,6 +42,7 @@ DreamLite2 combines hybrid attention with lightweight latent compression to redu
 
 ## 📰 News
 
+- **[2027.01]** 🎉🎉🎉 A new [Pencil Sketch LoRA](https://huggingface.co/drakulaboy/DreamLite2-Pencil-Sketch-LoRA) is available for DreamLite2. Thanks to [drakulaboy](https://github.com/drakulaboy) for sharing it!
 - **[2026.12]** 🎉🎉🎉 Check out [AndroidDreamLite2](https://github.com/scsonic/AndroidDreamLite2), a community implementation of DreamLite2 for on-device image generation and editing on Android. Thanks to [scsonic](https://github.com/scsonic) for the contribution!
 - **[2026.12]** 🎉🎉🎉 We officially released the [inference code](./infer.py) and [model weights](https://huggingface.co/ByteDance/DreamLite2).
 - **[2026.12]** 🎉🎉🎉 Introducing DreamLite2! Check out our [project page](https://echrao.github.io/DreamLite2/) and [arXiv paper](https://arxiv.org/abs/2612.12225).
@@ -71,24 +72,24 @@ pip install -r requirements.txt
 
 ### 2. Prepare the checkpoints
 
-Both checkpoints are available in the [ByteDance/DreamLite2](https://huggingface.co/ByteDance/DreamLite2). Each includes the transformer, Qwen3.5 text encoder, tokenizer, TAEF2 autoencoder, and scheduler configuration.
+The [ByteDance/DreamLite2](https://huggingface.co/ByteDance/DreamLite2) repository provides the Mobile checkpoint on its default branch (`main`) and the Base checkpoint on the `base` branch. Each includes the transformer, Qwen3.5 text encoder, tokenizer, TAEF2 autoencoder, and scheduler configuration.
 
 | Checkpoint | Python pipeline | Default steps | Guidance |
 | --- | --- | ---: | --- |
-| [DreamLite2-base](https://huggingface.co/ByteDance/DreamLite2/tree/main/DreamLite2-base) | `DreamLite2Pipeline` | 20 | Classifier-free guidance (CFG) |
-| [DreamLite2-mobile](https://huggingface.co/ByteDance/DreamLite2/tree/main/DreamLite2-mobile) | `DreamLite2MobilePipeline` | 4 | CFG-free |
+| [DreamLite2-base](https://huggingface.co/ByteDance/DreamLite2/tree/base) | `DreamLite2Pipeline` | 20 | Classifier-free guidance (CFG) |
+| [DreamLite2-mobile](https://huggingface.co/ByteDance/DreamLite2/tree/main) | `DreamLite2MobilePipeline` | 4 | CFG-free |
 
 Run either command from the repository root to download the corresponding checkpoint, or run both to compare the two variants.
 
 ```bash
 # Base
-hf download ByteDance/DreamLite2 --include "DreamLite2-base/*" --local-dir models
+hf download ByteDance/DreamLite2 --revision base --local-dir models/DreamLite2-base
 
 # Mobile
-hf download ByteDance/DreamLite2 --include "DreamLite2-mobile/*" --local-dir models
+hf download ByteDance/DreamLite2 --revision main --local-dir models/DreamLite2-mobile
 ```
 
-The commands save each checkpoint in its own subdirectory under `models/`.
+The commands save each checkpoint in its own subdirectory under `models/`. If you already have the checkpoints in these directories, you do not need to download them again.
 
 ```text
 DreamLite2/
